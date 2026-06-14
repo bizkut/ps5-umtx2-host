@@ -1,0 +1,4 @@
+*.elf
+.git
+__pycache__/
+*.pyc
