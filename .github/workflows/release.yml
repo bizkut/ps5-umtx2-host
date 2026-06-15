@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag, for example v1.0.0"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark release as prerelease"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ELF
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install PS5 payload SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bash clang-18 git lld-18
+          git clone --depth 1 https://github.com/ps5-payload-dev/sdk "$RUNNER_TEMP/ps5-payload-sdk"
+          sudo make -C "$RUNNER_TEMP/ps5-payload-sdk" DESTDIR=/opt/ps5-payload-sdk install
+          echo "PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          make clean all
+
+      - name: Create checksum
+        run: sha256sum umtx2-host.elf > umtx2-host.elf.sha256
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: umtx2-host
+          path: |
+            umtx2-host.elf
+            umtx2-host.elf.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: umtx2-host
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
+          name: UMTX2 Jailbreak ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
+          files: |
+            umtx2-host.elf
+            umtx2-host.elf.sha256
